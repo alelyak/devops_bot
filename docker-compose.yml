@@ -1,0 +1,59 @@
+version: '3.8'
+services:
+  db:
+    build: ./db
+    container_name: postgres-master
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: db_customers
+    ports:
+      - "5432:5432"
+    volumes:
+      - db-master-data:/var/lib/postgresql/data
+      - db-master-logs:/var/log/postgresql
+    command: |
+      -c wal_level=replica
+      -c max_wal_senders=3
+      -c wal_keep_size=64
+      -c hot_standby=on
+      -c log_replication_commands=on
+      -c logging_collector=on
+      -c log_directory=/var/log/postgresql
+      -c log_filename=postgresql.log
+      -c listen_addresses=*
+    networks:
+      - app-network
+
+  db-repl:
+    build: ./db_repl
+    container_name: postgres-slave
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: db_customers
+    ports:
+      - "5433:5432"
+    volumes:
+      - db-slave-data:/var/lib/postgresql/data
+    depends_on:
+      - db
+    networks:
+      - app-network
+
+  bot:
+    build: ./bot
+    container_name: telegram-bot
+    depends_on:
+      - db
+    networks:
+      - app-network
+    restart: unless-stopped
+
+volumes:
+  db-master-data:
+  db-master-logs:
+  db-slave-data:
+
+networks:
+  app-network:

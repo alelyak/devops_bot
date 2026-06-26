@@ -1,0 +1,13 @@
+CREATE TABLE IF NOT EXISTS emails (
+    id SERIAL PRIMARY KEY,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS phone_numbers (
+    id SERIAL PRIMARY KEY,
+    phone_number VARCHAR(50) NOT NULL UNIQUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+INSERT INTO emails (email) VALUES ('test1@example.com'), ('test2@example.com') ON CONFLICT DO NOTHING;
+INSERT INTO phone_numbers (phone_number) VALUES ('+7(999)123-45-67'), ('8-800-555-35-35') ON CONFLICT DO NOTHING;
+CREATE USER repl_user WITH REPLICATION PASSWORD 'repl_pass';
