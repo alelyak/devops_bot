@@ -1,0 +1,103 @@
+---
+- name: Настройка Master PostgreSQL
+  hosts: master
+  become: yes
+  tasks:
+    - name: Установка PostgreSQL
+      apt:
+        name: postgresql
+        state: present
+        update_cache: yes
+
+    - name: Запуск PostgreSQL
+      systemd:
+        name: postgresql
+        state: started
+        enabled: yes
+
+    - name: Настройка pg_hba.conf
+      lineinfile:
+        path: /etc/postgresql/15/main/pg_hba.conf
+        line: "{{ item }}"
+      loop:
+        - "host all all 0.0.0.0/0 md5"
+        - "host replication all 0.0.0.0/0 md5"
+      notify: restart postgresql
+
+    - name: Создание БД и таблиц
+      become_user: postgres
+      shell: |
+        psql -c "ALTER USER postgres WITH PASSWORD 'postgres';"
+        psql -c "CREATE DATABASE db_customers;" 2>/dev/null
+        psql -d db_customers -c "CREATE TABLE IF NOT EXISTS emails (id SERIAL PRIMARY KEY, email VARCHAR(255) UNIQUE, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);"
+        psql -d db_customers -c "CREATE TABLE IF NOT EXISTS phone_numbers (id SERIAL PRIMARY KEY, phone_number VARCHAR(50) UNIQUE, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);"
+        psql -d db_customers -c "INSERT INTO emails (email) VALUES ('test1@example.com'), ('test2@example.com') ON CONFLICT DO NOTHING;"
+        psql -d db_customers -c "INSERT INTO phone_numbers (phone_number) VALUES ('+7(999)123-45-67'), ('8-800-555-35-35') ON CONFLICT DO NOTHING;"
+        psql -c "CREATE USER repl_user WITH REPLICATION PASSWORD 'repl_pass';"
+      ignore_errors: yes
+
+  handlers:
+    - name: restart postgresql
+      systemd:
+        name: postgresql
+        state: restarted
+
+- name: Настройка Slave PostgreSQL
+  hosts: slave
+  become: yes
+  tasks:
+    - name: Установка PostgreSQL
+      apt:
+        name: postgresql
+        state: present
+
+    - name: Остановка PostgreSQL
+      systemd:
+        name: postgresql
+        state: stopped
+
+    - name: Очистка данных
+      file:
+        path: /var/lib/postgresql/15/main/
+        state: absent
+
+    - name: Копирование данных с master
+      become_user: postgres
+      shell: |
+        PGPASSWORD=repl_pass pg_basebackup -h 192.168.248.172 -D /var/lib/postgresql/15/main/ -U repl_user -P -R
+
+    - name: Запуск PostgreSQL
+      systemd:
+        name: postgresql
+        state: started
+
+- name: Настройка бота
+  hosts: bot
+  become: yes
+  tasks:
+    - name: Установка пакетов
+      apt:
+        name:
+          - python3
+          - python3-pip
+          - git
+        state: present
+
+    - name: Клонирование репозитория
+      git:
+        repo: https://github.com/alelyak/devops_bot.git
+        dest: /opt/tg_bot
+        version: main
+
+    - name: Копирование .env
+      copy:
+        src: files/.env
+        dest: /opt/tg_bot/bot/.env
+
+    - name: Установка Python-зависимостей
+      pip:
+        requirements: /opt/tg_bot/bot/requirements.txt
+
+    - name: Запуск бота
+      shell: |
+        cd /opt/tg_bot/bot && nohup python3 bot.py > /var/log/tg_bot.log 2>&1 &
